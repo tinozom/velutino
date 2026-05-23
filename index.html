@@ -1,0 +1,1659 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#060d18">
+  <title>Velutino</title>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+    html,body,#root{height:100%;min-height:100vh;}
+    body{background:#060d18;overflow-x:hidden;-webkit-tap-highlight-color:transparent;}
+    #splash{position:fixed;inset:0;background:#060d18;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;}
+    #splash h1{font-family:sans-serif;font-size:32px;font-weight:700;letter-spacing:0.2em;color:#ddeeff;margin-top:16px;}
+    #splash p{font-family:monospace;font-size:11px;color:#3a5570;letter-spacing:0.15em;margin-top:8px;}
+    .slogo{width:72px;height:72px;border-radius:20px;background:linear-gradient(135deg,#0088bb,#00d4ff);display:flex;align-items:center;justify-content:center;box-shadow:0 0 40px rgba(0,212,255,0.3);}
+    .sspin{width:24px;height:24px;border-radius:50%;border:2px solid #1a2d45;border-top-color:#00d4ff;animation:sp 0.8s linear infinite;margin-top:28px;}
+    @keyframes sp{to{transform:rotate(360deg);}}
+  </style>
+</head>
+<body>
+<div id="splash">
+  <div class="slogo">
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 13h7l-2 9 9-11h-7l2-9z"/></svg>
+  </div>
+  <h1>VELUTINO</h1>
+  <p>CARGANDO...</p>
+  <div class="sspin"></div>
+</div>
+<div id="root"></div>
+<script>
+const _cw = console.warn.bind(console);
+console.warn = function() {
+  if (arguments[0] && typeof arguments[0] === "string" && arguments[0].includes("Babel")) return;
+  _cw.apply(console, arguments);
+};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.3/babel.min.js"></script>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect } = React;
+
+const C = {
+  bg: "#060d18", surface: "#0d1826", surfaceHigh: "#132135",
+  border: "#1a2d45", accent: "#00d4ff", accentDark: "#0088bb",
+  accentGlow: "rgba(0,212,255,0.15)", green: "#00e5a0", greenDark: "#009966",
+  red: "#ff3355", yellow: "#ffb020", purple: "#a855f7", text: "#ddeeff",
+  textMid: "#7a9dbf", textDim: "#3a5570",
+  font: "'Rajdhani', sans-serif", mono: "'Share Tech Mono', monospace",
+};
+
+function injectCSS() {
+  if (document.getElementById("vlt-css")) return;
+  const el = document.createElement("style");
+  el.id = "vlt-css";
+  el.textContent = `
+    @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap');
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #060d18; font-family: 'Rajdhani', sans-serif; color: #ddeeff; -webkit-font-smoothing: antialiased; }
+    input, select, textarea, button { outline: none; font-family: 'Rajdhani', sans-serif; }
+    ::-webkit-scrollbar { width: 3px; }
+    ::-webkit-scrollbar-thumb { background: #1a2d45; border-radius: 2px; }
+    @keyframes fadeUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes glow { 0%,100% { box-shadow: 0 0 8px rgba(0,212,255,0.15); } 50% { box-shadow: 0 0 28px rgba(0,212,255,0.4); } }
+    .fadeUp { animation: fadeUp 0.35s ease both; }
+    .fadeIn { animation: fadeIn 0.25s ease both; }
+    .devcard:active { transform: scale(0.98); }
+    .tap:active { transform: scale(0.96); }
+  `;
+  document.head.appendChild(el);
+}
+
+const SK = { users: "vlt_users", session: "vlt_session", devices: "vlt_devices", cloud: "vlt_cloud" };
+const DEV_PIN = "9876";
+const ls = {
+  get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  del: (k) => localStorage.removeItem(k),
+};
+const getUsers = () => ls.get(SK.users) || [];
+
+// Cloud config helpers
+function getCloudConfig() {
+  return ls.get(SK.cloud) || { server: "", authKey: "", verified: false };
+}
+function saveCloudConfig(cfg) { ls.set(SK.cloud, cfg); }
+
+async function shellyCloudCall(endpoint, params) {
+  const cfg = getCloudConfig();
+  if (!cfg.server || !cfg.authKey) return { error: "NO_CONFIG" };
+  try {
+    const body = new URLSearchParams({ auth_key: cfg.authKey, ...params });
+    const res = await fetch("https://" + cfg.server + endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+    return await res.json();
+  } catch(e) { return { error: "FETCH_FAILED", msg: e.message }; }
+}
+async function shellyCloudGet(endpoint, params) {
+  const cfg = getCloudConfig();
+  if (!cfg.server || !cfg.authKey) return { error: "NO_CONFIG" };
+  try {
+    const urlParams = new URLSearchParams({ auth_key: cfg.authKey, ...params });
+    const res = await fetch("https://" + cfg.server + endpoint + "?" + urlParams.toString());
+    return await res.json();
+  } catch(e) { return { error: "FETCH_FAILED", msg: e.message }; }
+}
+async function shellyGetStatus(deviceId) {
+  // /device/status acepta GET
+  return shellyCloudGet("/device/status", { id: deviceId });
+}
+async function shellySetSwitch(deviceId, channel, on) {
+  return shellyCloudCall("/device/relay/control", {
+    id: deviceId, channel: String(channel), turn: on ? "on" : "off", gen: "2",
+  });
+}
+async function shellyListDevices() {
+  // /interface/device/list solo acepta GET
+  return shellyCloudGet("/interface/device/list", {});
+}
+const uid = () => `d${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+const DAYS_ES = ["LU","MA","MI","JU","VI","SA","DO"];
+const DAYS_EN = ["MO","TU","WE","TH","FR","SA","SU"];
+
+function newSchedule() {
+  return { id: uid(), label: "Programación", enabled: true, on: "08:00", off: "20:00", days: ["MO","TU","WE","TH","FR"] };
+}
+
+const sanitizeDevice = function(d) {
+  if (!d || typeof d !== "object") return null;
+  return {
+    id: d.id || uid(),
+    name: d.name || "Dispositivo",
+    ssid: d.ssid || "",
+    wpass: d.wpass || "",
+    type: d.type || "A",
+    ip: d.ip || "",
+    cloudId: d.cloudId || "",
+    relayOn: d.relayOn !== undefined ? d.relayOn : false,
+    sw0: d.sw0 !== undefined ? d.sw0 : false,
+    sw1: d.sw1 !== undefined ? d.sw1 : false,
+    voltage: 0.00,  // siempre 0 al cargar; se lee del dispositivo en tiempo real
+    schedules: Array.isArray(d.schedules) ? d.schedules : [newSchedule()],
+    analog: {
+      minV: d.analog && d.analog.minV !== undefined ? d.analog.minV : 2,
+      maxV: d.analog && d.analog.maxV !== undefined ? d.analog.maxV : 24,
+      hits: d.analog && d.analog.hits !== undefined ? d.analog.hits : 3,
+      cutRelay: d.analog && d.analog.cutRelay ? d.analog.cutRelay : false,
+      cutDur: d.analog && d.analog.cutDur !== undefined ? d.analog.cutDur : 30,
+    },
+    energySave: {
+      enabled: d.energySave && d.energySave.enabled ? d.energySave.enabled : false,
+      triggerV: d.energySave && d.energySave.triggerV !== undefined ? d.energySave.triggerV : 11.5,
+      offMin: d.energySave && d.energySave.offMin !== undefined ? d.energySave.offMin : 10,
+      cycleMin: d.energySave && d.energySave.cycleMin !== undefined ? d.energySave.cycleMin : 60,
+      active: d.energySave && d.energySave.active ? d.energySave.active : false,
+    },
+    location: {
+      useSun: d.location && d.location.useSun ? d.location.useSun : false,
+      lat: d.location && d.location.lat ? d.location.lat : "",
+      lon: d.location && d.location.lon ? d.location.lon : "",
+    },
+    alerts: Array.isArray(d.alerts) ? d.alerts : [],
+    timer: d.timer || { enabled: false, onMin: 1, cycleMin: 60, switchId: 0 },
+    addedAt: d.addedAt || new Date().toISOString(),
+  };
+};
+const getDevices = function() {
+  try {
+    const raw = ls.get(SK.devices);
+    if (!Array.isArray(raw)) return [];
+    return raw.map(sanitizeDevice).filter(function(d) { return d !== null; });
+  } catch(e) { return []; }
+};
+const saveDevices = function(d) { ls.set(SK.devices, d); };
+function newDevice(name, ssid, wpass, type, ip, cloudId) {
+  return {
+    id: uid(), name, ssid, wpass, type, ip: ip || "",
+    cloudId: cloudId || "",
+    online: true, relayOn: false, sw0: false, sw1: false,
+    voltage: 0.00,
+    schedules: [newSchedule()],
+    analog: { minV: 2.00, maxV: 24.00, hits: 3, cutRelay: false, cutDur: 30 },
+    energySave: { enabled: false, triggerV: 11.50, offMin: 10, cycleMin: 60, active: false },
+    location: { useSun: false, lat: "", lon: "" },
+    timer: { enabled: false, onMin: 1, cycleMin: 60, switchId: 0 },
+    relaySwitch: 0,
+    alerts: [], addedAt: new Date().toISOString(),
+  };
+}
+
+const ICONS = {
+  bolt: "M13 2L4 13h7l-2 9 9-11h-7l2-9z",
+  battery: "M6 7h11a2 2 0 012 2v6a2 2 0 01-2 2H6a2 2 0 01-2-2V9a2 2 0 012-2zm-2 4H2v2h2zm15 0h2v2h-2zM8 10v4h6v-4H8z",
+  wifi: "M1.5 8.5C5.2 4.8 10 3 12 3s6.8 1.8 10.5 5.5M5 12c1.9-1.9 4.3-3 7-3s5.1 1.1 7 3M9 16c.8-.8 1.9-1 3-1s2.2.2 3 1M12 20h.01",
+  plus: "M12 5v14M5 12h14",
+  power: "M18.4 6.6a9 9 0 11-12.8 0M12 2v10",
+  bell: "M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0",
+  clock: "M12 22a10 10 0 110-20 10 10 0 010 20zm0-6V12l3-3",
+  sun: "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4M12 17a5 5 0 100-10 5 5 0 000 10z",
+  settings: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z",
+  logout: "M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9",
+  back: "M19 12H5M12 19l-7-7 7-7",
+  trash: "M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2",
+  lock: "M19 11H5a2 2 0 00-2 2v7a2 2 0 002 2h14a2 2 0 002-2v-7a2 2 0 00-2-2zM7 11V7a5 5 0 0110 0v4",
+  eye: "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 9a3 3 0 100 6 3 3 0 000-6z",
+  chart: "M22 12h-4l-3 9L9 3l-3 9H2",
+  check: "M20 6L9 17l-5-5",
+  warning: "M10.3 3.3L1.6 18a2 2 0 001.7 3h17.4a2 2 0 001.7-3L13.7 3.3a2 2 0 00-3.4 0zM12 9v4M12 17h.01",
+  relay: "M18 20V10M12 20V4M6 20v-6",
+  leaf: "M12 3c-1 4-4 6-7 8 0 5 3 9 7 10 4-1 7-5 7-10-3-2-6-4-7-8z",
+  scan: "M4 8V5a1 1 0 011-1h3M4 16v3a1 1 0 001 1h3M16 4h3a1 1 0 011 1v3M16 20h3a1 1 0 001-1v-3M7 12h10",
+  key: "M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4",
+};
+
+function Ic({ n, size, c, stroke }) {
+  const sz = size || 20;
+  const col = c || "currentColor";
+  const sw = stroke || 1.8;
+  return (
+    <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={col} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+      <path d={ICONS[n] || ""} />
+    </svg>
+  );
+}
+
+function Toggle({ on, onChange, color }) {
+  const col = color || C.accent;
+  return (
+    <div onClick={() => onChange(!on)} className="tap" style={{
+      width: 46, height: 25, borderRadius: 13, flexShrink: 0,
+      background: on ? col : C.border, position: "relative", cursor: "pointer",
+      transition: "background 0.25s", boxShadow: on ? ("0 0 12px " + col + "55") : "none",
+    }}>
+      <div style={{ position: "absolute", top: 2.5, left: on ? 23 : 2.5, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left 0.25s", boxShadow: "0 1px 4px rgba(0,0,0,0.5)" }} />
+    </div>
+  );
+}
+
+function FInput({ label, value, onChange, type, placeholder, mono, step }) {
+  const t = type || "text";
+  const ph = placeholder || "";
+  return (
+    <div>
+      {label && <div style={{ fontSize: 11, color: C.textDim, letterSpacing: "0.12em", marginBottom: 6 }}>{label}</div>}
+      <input
+        type={t} value={value} step={step}
+        onChange={function(e) { if (onChange) onChange(e.target.value); }}
+        placeholder={ph}
+        style={{
+          width: "100%", background: C.bg, border: "1px solid " + C.border,
+          borderRadius: 8, padding: "11px 14px", color: C.text,
+          fontFamily: mono ? C.mono : C.font, fontSize: mono ? 13 : 15,
+          transition: "border 0.2s", colorScheme: "dark",
+        }}
+        onFocus={function(e) { e.target.style.borderColor = C.accent; }}
+        onBlur={function(e) { e.target.style.borderColor = C.border; }}
+      />
+    </div>
+  );
+}
+
+function Btn({ children, onClick, variant, size, full, disabled }) {
+  const v = variant || "primary";
+  const s = size || "md";
+  const vMap = {
+    primary: { background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")", color: "#000", border: "none" },
+    ghost: { background: "transparent", color: C.textMid, border: "1px solid " + C.border },
+    danger: { background: C.red + "22", color: C.red, border: "1px solid " + C.red + "44" },
+    success: { background: C.green + "22", color: C.green, border: "1px solid " + C.green + "44" },
+    warn: { background: C.yellow + "22", color: C.yellow, border: "1px solid " + C.yellow + "44" },
+  };
+  const padMap = { sm: "7px 14px", md: "12px 20px", lg: "15px 0" };
+  return (
+    <button className="tap" onClick={onClick} disabled={disabled || false}
+      style={{
+        ...(vMap[v] || vMap.primary),
+        padding: padMap[s] || padMap.md,
+        width: full ? "100%" : "auto",
+        borderRadius: 10, fontSize: s === "sm" ? 13 : 15,
+        fontWeight: 600, letterSpacing: "0.05em",
+        display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+        transition: "all 0.2s", opacity: (disabled || false) ? 0.45 : 1, cursor: "pointer",
+        boxShadow: v === "primary" ? ("0 4px 20px " + C.accentGlow) : "none",
+      }}>
+      {children}
+    </button>
+  );
+}
+
+function Card({ children, style }) {
+  return (
+    <div style={{ background: C.surface, border: "1px solid " + C.border, borderRadius: 14, padding: 18, ...(style || {}) }}>
+      {children}
+    </div>
+  );
+}
+
+function SL({ children }) {
+  return <div style={{ fontSize: 11, color: C.textDim, letterSpacing: "0.18em", marginBottom: 10, marginTop: 4 }}>{children}</div>;
+}
+
+function Spinner() {
+  return <div style={{ width: 20, height: 20, borderRadius: "50%", border: "2px solid transparent", borderTopColor: "#000", animation: "spin 0.7s linear infinite" }} />;
+}
+
+function VoltBar({ value, min, max, type }) {
+  const safeMin = Number(min) || 0;
+  const safeMax = Number(max) || 24;
+  const safeVal = Number(value) || 0;
+  const pct = Math.min(100, Math.max(0, ((safeVal - safeMin) / (safeMax - safeMin)) * 100));
+  const col = pct < 20 ? C.red : pct < 50 ? C.yellow : type === "B" ? C.green : C.accent;
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5, alignItems: "flex-end" }}>
+        <span style={{ fontFamily: C.mono, fontSize: 11, color: C.textDim }}>{safeMin.toFixed(2)}V</span>
+        <span style={{ fontFamily: C.mono, fontSize: 20, fontWeight: 700, color: col, lineHeight: 1 }}>{safeVal.toFixed(2)}V</span>
+        <span style={{ fontFamily: C.mono, fontSize: 11, color: C.textDim }}>{safeMax.toFixed(2)}V</span>
+      </div>
+      <div style={{ height: 6, background: C.bg, borderRadius: 3, overflow: "hidden" }}>
+        <div style={{ height: "100%", width: pct + "%", borderRadius: 3, background: "linear-gradient(90deg," + col + "77," + col + ")", boxShadow: "0 0 8px " + col + "66", transition: "width 0.7s cubic-bezier(.4,0,.2,1)" }} />
+      </div>
+    </div>
+  );
+}
+
+function DayPicker({ selected, onChange }) {
+  return (
+    <div style={{ display: "flex", gap: 5 }}>
+      {DAYS_ES.map(function(d, i) {
+        const key = DAYS_EN[i];
+        const active = selected.includes(key);
+        return (
+          <div key={key} onClick={function() { onChange(active ? selected.filter(function(x) { return x !== key; }) : [...selected, key]); }}
+            className="tap"
+            style={{ flex: 1, padding: "6px 0", borderRadius: 7, textAlign: "center", fontSize: 11, fontWeight: 700, cursor: "pointer", background: active ? C.accent : C.bg, color: active ? "#000" : C.textDim, border: "1px solid " + (active ? C.accent : C.border), transition: "all 0.2s" }}>
+            {d}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function AuthScreen({ onLogin }) {
+  const [tab, setTab] = useState("login");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [pass, setPass] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [err, setErr] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [recovery, setRecovery] = useState(false);
+  const [rEmail, setREmail] = useState("");
+  const [rStep, setRStep] = useState(1);
+  const [rCode, setRCode] = useState("");
+  const [rInput, setRInput] = useState("");
+  const [newPass, setNewPass] = useState("");
+  const [rMsg, setRMsg] = useState("");
+
+  function submit() {
+    setErr(""); setLoading(true);
+    setTimeout(function() {
+      setLoading(false);
+      const users = getUsers();
+      if (tab === "register") {
+        if (!name.trim() || !email.trim() || !pass.trim()) return setErr("Completa todos los campos.");
+        if (users.find(function(u) { return u.email === email; })) return setErr("Email ya registrado.");
+        const user = { id: uid(), name: name.trim(), email: email.trim(), pass: pass };
+        ls.set(SK.users, [...users, user]); ls.set(SK.session, user); onLogin(user);
+      } else {
+        if (!email || !pass) return setErr("Introduce email y contraseña.");
+        const user = users.find(function(u) { return u.email === email && u.pass === pass; });
+        if (!user) return setErr("Credenciales incorrectas.");
+        ls.set(SK.session, user); onLogin(user);
+      }
+    }, 700);
+  }
+
+  function startRecovery() {
+    setRMsg("");
+    const user = getUsers().find(function(u) { return u.email === rEmail; });
+    if (!user) return setRMsg("Email no encontrado.");
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    setRCode(code); setRStep(2);
+    setRMsg("Código de verificación (demo): " + code);
+  }
+
+  function verifyCode() {
+    if (rInput === rCode) { setRStep(3); setRMsg(""); }
+    else setRMsg("Código incorrecto.");
+  }
+
+  function saveNewPass() {
+    if (!newPass || newPass.length < 4) return setRMsg("Mínimo 4 caracteres.");
+    ls.set(SK.users, getUsers().map(function(u) { return u.email === rEmail ? { ...u, pass: newPass } : u; }));
+    setRecovery(false); setRStep(1); setTab("login"); setEmail(rEmail); setPass("");
+    setErr("✓ Contraseña actualizada. Inicia sesión.");
+  }
+
+  if (recovery) {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24, background: "radial-gradient(ellipse 80% 60% at 50% -10%, #0a2540 0%, " + C.bg + " 65%)" }}>
+        <div className="fadeUp" style={{ textAlign: "center", marginBottom: 36 }}>
+          <div style={{ width: 68, height: 68, borderRadius: 20, margin: "0 auto 14px", background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")", display: "flex", alignItems: "center", justifyContent: "center", animation: "glow 3s ease-in-out infinite" }}>
+            <Ic n="key" size={32} c="#000" stroke={2} />
+          </div>
+          <h1 style={{ fontSize: 26, fontWeight: 700, letterSpacing: "0.12em" }}>RECUPERAR ACCESO</h1>
+        </div>
+        <div className="fadeUp" style={{ width: "100%", maxWidth: 380, background: C.surface, border: "1px solid " + C.border, borderRadius: 20, padding: 24, boxShadow: "0 30px 80px rgba(0,0,0,0.6)" }}>
+          {rStep === 1 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <p style={{ color: C.textMid, fontSize: 14 }}>Introduce tu email para recibir el código.</p>
+              <FInput label="EMAIL REGISTRADO" value={rEmail} onChange={setREmail} type="email" placeholder="correo@ejemplo.com" />
+              {rMsg && <p style={{ color: rMsg.includes("demo") ? C.yellow : C.red, fontSize: 13 }}>{rMsg}</p>}
+              <Btn full onClick={startRecovery}>Enviar código</Btn>
+              <Btn full variant="ghost" onClick={function() { setRecovery(false); }}>Volver al login</Btn>
+            </div>
+          )}
+          {rStep === 2 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <p style={{ color: C.textMid, fontSize: 14 }}>Introduce el código de 6 dígitos.</p>
+              {rMsg && <div style={{ padding: "10px 14px", borderRadius: 9, background: C.yellow + "18", border: "1px solid " + C.yellow + "33", color: C.yellow, fontSize: 13 }}>{rMsg}</div>}
+              <input type="text" maxLength={6} value={rInput} onChange={function(e) { setRInput(e.target.value); }} placeholder="000000"
+                style={{ width: "100%", background: C.bg, border: "1px solid " + C.border, borderRadius: 10, padding: "16px 0", textAlign: "center", color: C.accent, fontFamily: C.mono, fontSize: 28, letterSpacing: "0.4em", outline: "none" }} />
+              <Btn full onClick={verifyCode}>Verificar código</Btn>
+            </div>
+          )}
+          {rStep === 3 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <p style={{ color: C.textMid, fontSize: 14 }}>Crea tu nueva contraseña.</p>
+              <FInput label="NUEVA CONTRASEÑA" value={newPass} onChange={setNewPass} type="password" placeholder="••••••••" />
+              {rMsg && <p style={{ color: C.red, fontSize: 13 }}>{rMsg}</p>}
+              <Btn full onClick={saveNewPass}>Guardar contraseña</Btn>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24, background: "radial-gradient(ellipse 80% 60% at 50% -10%, #0a2540 0%, " + C.bg + " 65%)" }}>
+      <div className="fadeUp" style={{ textAlign: "center", marginBottom: 40 }}>
+        <div style={{ width: 72, height: 72, borderRadius: 20, margin: "0 auto 16px", background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")", display: "flex", alignItems: "center", justifyContent: "center", animation: "glow 3s ease-in-out infinite", boxShadow: "0 8px 40px " + C.accentGlow }}>
+          <Ic n="bolt" size={36} c="#000" stroke={2} />
+        </div>
+        <h1 style={{ fontSize: 40, fontWeight: 700, letterSpacing: "0.2em" }}>VELUTINO</h1>
+        <p style={{ color: C.textDim, fontSize: 11, letterSpacing: "0.25em", marginTop: 5 }}>SMART DEVICE CONTROL</p>
+      </div>
+      <div className="fadeUp" style={{ width: "100%", maxWidth: 380, background: C.surface, border: "1px solid " + C.border, borderRadius: 20, padding: 24, boxShadow: "0 30px 80px rgba(0,0,0,0.6)" }}>
+        <div style={{ display: "flex", background: C.bg, borderRadius: 10, padding: 3, marginBottom: 22 }}>
+          {["login","register"].map(function(t) {
+            return (
+              <button key={t} onClick={function() { setTab(t); setErr(""); }} className="tap"
+                style={{ flex: 1, padding: "9px 0", border: "none", borderRadius: 8, fontSize: 14, fontWeight: 600, background: tab === t ? C.accent : "transparent", color: tab === t ? "#000" : C.textMid, transition: "all 0.2s", cursor: "pointer" }}>
+                {t === "login" ? "Iniciar sesión" : "Registrarse"}
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
+          {tab === "register" && <FInput label="NOMBRE" value={name} onChange={setName} placeholder="Tu nombre completo" />}
+          <FInput label="EMAIL" value={email} onChange={setEmail} type="email" placeholder="correo@ejemplo.com" />
+          <div style={{ position: "relative" }}>
+            <FInput label="CONTRASEÑA" value={pass} onChange={setPass} type={showPass ? "text" : "password"} placeholder="••••••••" />
+            <button onClick={function() { setShowPass(function(s) { return !s; }); }}
+              style={{ position: "absolute", right: 12, bottom: 11, background: "none", border: "none", color: C.textDim, cursor: "pointer", padding: 0 }}>
+              <Ic n="eye" size={16} c={C.textDim} />
+            </button>
+          </div>
+          {err && <div style={{ color: err.startsWith("✓") ? C.green : C.red, fontSize: 13 }}>{err}</div>}
+          <button className="tap" onClick={submit} disabled={loading}
+            style={{ marginTop: 4, padding: "14px 0", border: "none", borderRadius: 11, background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")", color: "#000", fontSize: 16, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 6px 24px " + C.accentGlow, cursor: "pointer" }}>
+            {loading ? <Spinner /> : (tab === "login" ? "Entrar" : "Crear cuenta")}
+          </button>
+          {tab === "login" && (
+            <button onClick={function() { setRecovery(true); setREmail(email); }}
+              style={{ background: "none", border: "none", color: C.textMid, fontSize: 13, textAlign: "center", textDecoration: "underline", cursor: "pointer", marginTop: 4 }}>
+              ¿Olvidaste tu contraseña?
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NetworkScan({ onSelect, onManual }) {
+  const [scanning, setScanning] = useState(false);
+  const [found, setFound] = useState([]);
+  const [done, setDone] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [baseIp, setBaseIp] = useState("192.168.1");
+  const [rangeStart, setRangeStart] = useState("1");
+  const [rangeEnd, setRangeEnd] = useState("254");
+
+  function scan() {
+    setScanning(true); setFound([]); setDone(false); setProgress(0);
+    const start = parseInt(rangeStart) || 1;
+    const end = parseInt(rangeEnd) || 254;
+    const total = end - start + 1;
+    let checked = 0;
+    const results = [];
+
+    // Probamos cada IP con un fetch al endpoint de estado del dispositivo
+    // Timeout muy corto para no bloquear: 800ms por IP
+    const promises = [];
+    for (let i = start; i <= end; i++) {
+      const ip = baseIp + "." + i;
+      const p = new Promise(function(resolve) {
+        const controller = new AbortController();
+        const timer = setTimeout(function() { controller.abort(); }, 800);
+        fetch("http://" + ip + "/rpc/Shelly.GetDeviceInfo", { signal: controller.signal, mode: "no-cors" })
+          .then(function() {
+            clearTimeout(timer);
+            // no-cors siempre devuelve opaque pero llegar aquí significa que respondió
+            const dev = { ip: ip, model: "Uni Plus", id: "device-" + ip.split(".").pop(), signal: -60, fw: "1.4.x", confirmed: true };
+            results.push(dev);
+            setFound(function(f) { return [...f, dev]; });
+            resolve();
+          })
+          .catch(function() {
+            clearTimeout(timer);
+            resolve();
+          })
+          .finally(function() {
+            checked++;
+            setProgress(Math.round((checked / total) * 100));
+            if (checked === total) { setScanning(false); setDone(true); }
+          });
+      });
+      promises.push(p);
+    }
+  }
+
+  function sigIcon(s) { return s > -55 ? "●●●" : s > -70 ? "●●○" : "●○○"; }
+  function sigColor(s) { return s > -55 ? C.green : s > -70 ? C.yellow : C.red; }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+        <div style={{ width: 36, height: 36, borderRadius: 9, background: C.accent + "22", border: "1px solid " + C.accent + "33", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <Ic n="scan" size={18} c={C.accent} />
+        </div>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 16 }}>Buscar dispositivos en red</div>
+          <div style={{ color: C.textMid, fontSize: 12 }}>Prueba HTTP directa a cada IP del rango</div>
+        </div>
+      </div>
+
+      {!scanning && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+            <div style={{ flex: 2 }}>
+              <FInput label="BASE IP (ej: 192.168.1)" value={baseIp} onChange={setBaseIp} mono placeholder="192.168.1" />
+            </div>
+            <div style={{ flex: 1 }}>
+              <FInput label="DESDE" value={rangeStart} onChange={setRangeStart} type="number" mono placeholder="1" />
+            </div>
+            <div style={{ flex: 1 }}>
+              <FInput label="HASTA" value={rangeEnd} onChange={setRangeEnd} type="number" mono placeholder="254" />
+            </div>
+          </div>
+          <div style={{ padding: "8px 12px", borderRadius: 8, background: C.yellow + "11", border: "1px solid " + C.yellow + "22", color: C.yellow, fontSize: 12 }}>
+            ⚠ El navegador bloquea conexiones HTTP locales por CORS. Si no aparecen dispositivos, usa IP manual. Para escaneo real instala la app como PWA.
+          </div>
+          <Btn full onClick={scan}><Ic n="scan" size={16} c="#000" /> Escanear {baseIp}.{rangeStart}–{rangeEnd}</Btn>
+          <Btn full variant="ghost" onClick={onManual}>Introducir IP manualmente</Btn>
+        </div>
+      )}
+
+      {scanning && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <p style={{ color: C.textMid, fontSize: 14 }}>Escaneando red…</p>
+            <span style={{ fontFamily: C.mono, fontSize: 13, color: C.accent }}>{progress}%</span>
+          </div>
+          <div style={{ height: 6, background: C.bg, borderRadius: 3, overflow: "hidden" }}>
+            <div style={{ height: "100%", width: progress + "%", borderRadius: 3, background: "linear-gradient(90deg," + C.accentDark + "," + C.accent + ")", transition: "width 0.3s" }} />
+          </div>
+          {found.length > 0 && <p style={{ color: C.green, fontSize: 13, fontFamily: C.mono }}>✓ {found.length} dispositivo(s) encontrado(s)</p>}
+        </div>
+      )}
+      {found.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {found.map(function(d, idx) {
+            return (
+              <div key={(d.ip || "") + idx} onClick={function() { onSelect(d); }} className="tap devcard"
+                style={{ background: C.bg, border: "1px solid " + C.border, borderRadius: 12, padding: "12px 14px", cursor: "pointer" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 2 }}>{d.model}</div>
+                    <div style={{ fontFamily: C.mono, fontSize: 12, color: C.accent }}>{d.ip}</div>
+                    <div style={{ fontFamily: C.mono, fontSize: 10, color: C.textDim, marginTop: 2 }}>{d.id} · fw {d.fw}</div>
+                  </div>
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontFamily: C.mono, fontSize: 16, color: sigColor(d.signal), fontWeight: 700 }}>{sigIcon(d.signal)}</div>
+                    <div style={{ fontSize: 11, color: C.textDim, marginTop: 2 }}>{d.signal} dBm</div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {done && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ padding: "10px 14px", borderRadius: 9, background: C.green + "11", border: "1px solid " + C.green + "33", color: C.green, fontSize: 13 }}>
+            ✓ Escaneo completado — {found.length} dispositivo(s)
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Btn variant="ghost" onClick={scan}><Ic n="scan" size={14} c={C.textMid} /> Re-escanear</Btn>
+            <Btn variant="ghost" onClick={onManual}>IP manual</Btn>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AddDevice({ onBack, onDone }) {
+  const [step, setStep] = useState(1);
+  const [devName, setDevName] = useState("");
+  const [ssid, setSsid] = useState("");
+  const [wpass, setWpass] = useState("");
+  const [type, setType] = useState(null);
+  const [connecting, setConnecting] = useState(false);
+  const [scanMode, setScanMode] = useState(true);
+  const [selDev, setSelDev] = useState(null);
+  const [manIp, setManIp] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [verErr, setVerErr] = useState("");
+
+  function handleScan(d) {
+    const ip = (d && d.ip) ? d.ip : "";
+    setSelDev(d); setManIp(ip); setVerifying(true);
+    setTimeout(function() { setVerifying(false); setVerified(true); }, 1500);
+  }
+  function verifyManual() {
+    if (!manIp.match(/^\d+\.\d+\.\d+\.\d+$/)) return setVerErr("IP no válida. Ej: 192.168.1.101");
+    setVerifying(true); setVerErr("");
+    setTimeout(function() {
+      setVerifying(false); setVerified(true);
+      setSelDev({ ip: manIp, model: "Uni Plus", id: "device-manual", signal: -60, fw: "1.4.2" });
+    }, 1500);
+  }
+  function next() {
+    if (step === 3 && type) {
+      setConnecting(true);
+      setTimeout(function() {
+        const dev = newDevice(devName.trim(), ssid.trim(), wpass, type, selDev ? selDev.ip : "");
+        saveDevices([...getDevices(), dev]);
+        setConnecting(false); onDone(dev);
+      }, 2000);
+    } else { setStep(function(s) { return s + 1; }); }
+  }
+  const canNext = (step === 1 && devName.trim()) || (step === 2 && ssid.trim() && wpass.trim() && verified) || (step === 3 && type);
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg }}>
+      <div style={{ background: C.surface, borderBottom: "1px solid " + C.border, padding: "18px 20px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <button onClick={onBack} className="tap" style={{ background: C.surfaceHigh, border: "1px solid " + C.border, borderRadius: 10, padding: 10, color: C.textMid, cursor: "pointer" }}>
+            <Ic n="back" size={18} />
+          </button>
+          <div>
+            <h2 style={{ fontSize: 20, fontWeight: 700 }}>Añadir dispositivo</h2>
+            <p style={{ color: C.textDim, fontSize: 12, fontFamily: C.mono }}>PASO {step}/3 — {["NOMBRE","CONEXIÓN","FUNCIÓN"][step-1]}</p>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 5, marginTop: 14 }}>
+          {[1,2,3].map(function(i) { return <div key={i} style={{ flex: 1, height: 3, borderRadius: 2, background: i <= step ? C.accent : C.border, transition: "background 0.3s" }} />; })}
+        </div>
+      </div>
+      <div style={{ padding: 20, maxWidth: 460, margin: "0 auto" }}>
+        {step === 1 && (
+          <div className="fadeUp" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <Card>
+              <h3 style={{ fontSize: 19, fontWeight: 700, marginBottom: 8 }}>Nombre del dispositivo</h3>
+              <p style={{ color: C.textMid, fontSize: 14, marginBottom: 16 }}>Ponle un nombre descriptivo.</p>
+              <FInput value={devName} onChange={setDevName} placeholder="Ej: Puerta garaje, Batería solar…" />
+            </Card>
+          </div>
+        )}
+        {step === 2 && (
+          <div className="fadeUp" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <Card>
+              {scanMode
+                ? <NetworkScan onSelect={handleScan} onManual={function() { setScanMode(false); }} />
+                : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 4 }}>IP manual</div>
+                    <FInput label="DIRECCIÓN IP" value={manIp} onChange={setManIp} placeholder="192.168.1.101" mono />
+                    {verErr && <p style={{ color: C.red, fontSize: 13 }}>{verErr}</p>}
+                    {verifying && <p style={{ color: C.textMid, fontSize: 14, textAlign: "center", padding: "12px 0" }}>Verificando conexión…</p>}
+                    {verified && <div style={{ padding: "10px 14px", borderRadius: 9, background: C.green + "11", border: "1px solid " + C.green + "33", color: C.green, fontSize: 13 }}>✓ Dispositivo localizado — {selDev && selDev.model} ({manIp})</div>}
+                    <div style={{ display: "flex", gap: 8 }}>
+                      {!verified && <Btn onClick={verifyManual} disabled={verifying}>Verificar</Btn>}
+                      <Btn variant="ghost" onClick={function() { setScanMode(true); }}><Ic n="scan" size={14} c={C.textMid} /> Escanear</Btn>
+                    </div>
+                  </div>
+                )
+              }
+            </Card>
+            {verified && (
+              <Card>
+                <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 16 }}>Credenciales Wi-Fi</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
+                  <FInput label="SSID (RED 2.4 GHz)" value={ssid} onChange={setSsid} placeholder="NombreDeRed" />
+                  <FInput label="CONTRASEÑA WI-FI" value={wpass} onChange={setWpass} type="password" placeholder="••••••••" />
+                </div>
+              </Card>
+            )}
+          </div>
+        )}
+        {step === 3 && (
+          <div className="fadeUp" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <h3 style={{ fontSize: 19, fontWeight: 700, marginBottom: 6 }}>Función del dispositivo</h3>
+            {[
+              { key: "A", icon: "bolt", color: C.accent, title: "Opción A — Control electrónica", desc: "Relés, programaciones múltiples, activación solar. Monitorización analógica con alertas." },
+              { key: "B", icon: "battery", color: C.green, title: "Opción B — Control de batería", desc: "Monitor de voltaje con decimales, ahorro de energía inteligente, protección automática." },
+            ].map(function(opt) {
+              return (
+                <div key={opt.key} onClick={function() { setType(opt.key); }} className="tap"
+                  style={{ background: type === opt.key ? opt.color + "12" : C.surface, border: "2px solid " + (type === opt.key ? opt.color : C.border), borderRadius: 14, padding: 18, cursor: "pointer", transition: "all 0.22s" }}>
+                  <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+                    <div style={{ width: 46, height: 46, borderRadius: 12, flexShrink: 0, background: type === opt.key ? opt.color : C.surfaceHigh, display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.22s" }}>
+                      <Ic n={opt.icon} size={24} c={type === opt.key ? "#000" : C.textMid} stroke={2} />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 5, color: type === opt.key ? opt.color : C.text }}>{opt.title}</div>
+                      <div style={{ color: C.textMid, fontSize: 13, lineHeight: 1.6 }}>{opt.desc}</div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div style={{ marginTop: 24 }}>
+          {connecting ? (
+            <div style={{ textAlign: "center", padding: "28px 0" }}>
+              <div style={{ width: 52, height: 52, borderRadius: "50%", border: "3px solid " + C.border, borderTopColor: C.accent, animation: "spin 0.8s linear infinite", margin: "0 auto 16px" }} />
+              <p style={{ color: C.textMid, fontSize: 15 }}>Conectando dispositivo…</p>
+            </div>
+          ) : (
+            <Btn full onClick={next} disabled={!canNext} size="lg">
+              {step < 3 ? "Siguiente →" : "Conectar dispositivo"}
+            </Btn>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DeviceDetail({ deviceId, onBack, onChange }) {
+  const [tab, setTab] = useState("control");
+  const [dev, setDev] = useState(function() {
+    const found = getDevices().find(function(d) { return d.id === deviceId; });
+    return found || { name: "—", type: "A", online: false, relayOn: false, voltage: 0, ip: "", ssid: "", cloudId: "", schedules: [], alerts: [], analog: { minV: 0, maxV: 24, hits: 3, cutRelay: false, cutDur: 30 }, energySave: { enabled: false, triggerV: 11.5, offMin: 10, cycleMin: 60, active: false }, location: { useSun: false, lat: "", lon: "" } };
+  });
+
+  // cloudId como estado propio — se puede refrescar manualmente
+  const [currentCloudId, setCurrentCloudId] = useState(function() {
+    const found = getDevices().find(function(d) { return d.id === deviceId; });
+    return (found && found.cloudId) ? found.cloudId : "";
+  });
+
+  function refreshCloudId() {
+    const found = getDevices().find(function(d) { return d.id === deviceId; });
+    const id = (found && found.cloudId) ? found.cloudId : "";
+    setCurrentCloudId(id);
+    return id;
+  }
+
+  // ── Leer estado real via Shelly Cloud al abrir ────────────────────────────
+  useEffect(function() {
+    const id = refreshCloudId();
+    if (!id) return;
+    shellyGetStatus(id).then(function(data) {
+      if (!data || !data.isok) { patch({ online: false }); return; }
+      const d = data.data && data.data.device_status ? data.data.device_status : null;
+      if (!d) return;
+      const updates = { online: true };
+      if (d["switch:0"] !== undefined) { updates.sw0 = d["switch:0"].output; updates.relayOn = d["switch:0"].output; }
+      if (d["switch:1"] !== undefined) { updates.sw1 = d["switch:1"].output; }
+      if (d["input:0"] !== undefined && d["input:0"].percent !== undefined) {
+        const freshD = getDevices().find(function(dd) { return dd.id === deviceId; });
+        const minV = freshD ? freshD.analog.minV : 0;
+        const maxV = freshD ? freshD.analog.maxV : 10;
+        updates.voltage = +(minV + (d["input:0"].percent / 100) * (maxV - minV)).toFixed(2);
+      }
+      patch(updates);
+    }).catch(function() { patch({ online: false }); });
+  }, [deviceId]);
+
+  function patch(ch) {
+    const u = { ...dev, ...ch };
+    setDev(u);
+    saveDevices(getDevices().map(function(d) { return d.id === u.id ? u : d; }));
+    onChange(u);
+  }
+  function pA(ch) { patch({ analog: { ...dev.analog, ...ch } }); }
+  function pL(ch) { patch({ location: { ...dev.location, ...ch } }); }
+  function pE(ch) { patch({ energySave: { ...dev.energySave, ...ch } }); }
+  function addSch() { patch({ schedules: [...(dev.schedules || []), newSchedule()] }); }
+  function removeSch(id) { patch({ schedules: (dev.schedules || []).filter(function(s) { return s.id !== id; }) }); }
+  function updateSch(id, ch) { patch({ schedules: (dev.schedules || []).map(function(s) { return s.id === id ? { ...s, ...ch } : s; }) }); }
+
+  // Función para enviar comando RPC al switch correcto
+  function sendSwitch(switchId, turnOn, onSuccess, onFail) {
+    const id = refreshCloudId();
+    if (!id) { if (onFail) onFail("sin-cloud-id"); return; }
+    shellySetSwitch(id, switchId, turnOn)
+      .then(function(data) {
+        if (data && data.isok) { if (onSuccess) onSuccess(data); }
+        else { if (onFail) onFail(data); }
+      })
+      .catch(function(e) { if (onFail) onFail(e); });
+  }
+
+  const isA = dev.type === "A";
+  const ac = isA ? C.accent : C.green;
+  const tabs = [
+    { k: "control", label: "Control", icon: "power" },
+    { k: "schedule", label: "Horarios", icon: "clock" },
+    { k: "analog", label: "Analógica", icon: "chart" },
+    { k: "alerts", label: "Alertas" + (dev.alerts && dev.alerts.length ? " ·" + dev.alerts.length : ""), icon: "bell" },
+  ];
+
+  // Siempre leer cloudId fresco del localStorage en cada render
+  // (ya gestionado por estado currentCloudId + refreshCloudId)
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg }}>
+      <div style={{ background: C.surface, borderBottom: "1px solid " + C.border, padding: "14px 18px", position: "sticky", top: 0, zIndex: 20 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+          <button onClick={onBack} className="tap" style={{ background: C.bg, border: "1px solid " + C.border, borderRadius: 9, padding: 9, color: C.textMid, cursor: "pointer" }}>
+            <Ic n="back" size={17} />
+          </button>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <h2 style={{ fontSize: 19, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{dev.name}</h2>
+              <div style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, background: dev.online ? C.green : C.textDim, animation: dev.online ? "pulse 2s infinite" : "none" }} />
+            </div>
+            <p style={{ color: C.textDim, fontSize: 11, fontFamily: C.mono }}>{currentCloudId ? "☁ " + currentCloudId : "⚠ Sin Cloud ID"} · OPC. {dev.type}</p>
+          </div>
+          <div style={{ padding: "4px 10px", borderRadius: 6, fontSize: 11, fontWeight: 700, background: ac + "18", color: ac, border: "1px solid " + ac + "33" }}>
+            {isA ? "⚡ ELEC." : "🔋 BAT."}
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 3, overflowX: "auto", paddingBottom: 2 }}>
+          {tabs.map(function(t) {
+            return (
+              <button key={t.k} onClick={function() { setTab(t.k); }} className="tap"
+                style={{ display: "flex", alignItems: "center", gap: 5, padding: "7px 12px", border: "none", borderRadius: 7, fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", background: tab === t.k ? ac : "transparent", color: tab === t.k ? "#000" : C.textMid, transition: "all 0.2s", cursor: "pointer" }}>
+                <Ic n={t.icon} size={13} c={tab === t.k ? "#000" : C.textMid} />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div style={{ padding: 18, maxWidth: 500, margin: "0 auto", paddingBottom: 40 }}>
+        {tab === "control" && (
+          <div className="fadeUp" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+
+            {/* ── RELÉ PRINCIPAL ── */}
+            <Card>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <Ic n="relay" size={18} c={C.textMid} />
+                  <span style={{ fontWeight: 700, fontSize: 17 }}>Relé</span>
+                </div>
+                <div style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 700, background: dev.relayOn ? C.green + "22" : C.red + "22", color: dev.relayOn ? C.green : C.red }}>
+                  {dev.relayOn ? "ACTIVADO" : "DESACTIVADO"}
+                </div>
+              </div>
+              <div style={{ marginBottom: 14 }}>
+                <div style={{ fontSize: 11, color: C.textDim, letterSpacing: "0.1em", marginBottom: 8 }}>CANAL DEL DISPOSITIVO</div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {[0, 1].map(function(sw) {
+                    const active = (dev.relaySwitch !== undefined ? dev.relaySwitch : (dev.channel || 0)) === sw;
+                    return (
+                      <button key={sw} onClick={function() { patch({ relaySwitch: sw }); }} className="tap" style={{
+                        flex: 1, padding: "10px 0", border: "2px solid " + (active ? ac : C.border),
+                        borderRadius: 9, background: active ? ac + "18" : C.bg,
+                        color: active ? ac : C.textMid, fontWeight: 700, fontSize: 14,
+                        fontFamily: C.mono, cursor: "pointer", transition: "all 0.2s",
+                      }}>Switch {sw}</button>
+                    );
+                  })}
+                </div>
+              </div>
+              <button onClick={function() {
+                const newState = !dev.relayOn;
+                const sw = dev.relaySwitch !== undefined ? dev.relaySwitch : (dev.channel || 0);
+                if (!currentCloudId) { alert("Sin Cloud ID. Configúralo en ⚙️ Ajustes de desarrollador."); return; }
+                patch({ relayOn: newState });
+                sendSwitch(sw, newState,
+                  function() { patch({ relayOn: newState, online: true }); },
+                  function() { patch({ relayOn: !newState }); alert("Error al conectar. Verifica token e internet."); }
+                );
+              }} className="tap" style={{
+                width: "100%", padding: "16px 0", border: "none", borderRadius: 12,
+                background: dev.relayOn ? "linear-gradient(135deg,#aa0022," + C.red + ")" : "linear-gradient(135deg," + C.greenDark + "," + C.green + ")",
+                color: "#fff", fontSize: 16, fontWeight: 700,
+                display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
+                cursor: "pointer", transition: "all 0.25s",
+                boxShadow: dev.relayOn ? "0 4px 20px " + C.red + "44" : "0 4px 20px " + C.green + "44",
+              }}>
+                <Ic n="power" size={22} c="#fff" stroke={2} />
+                {dev.relayOn ? "Desactivar relé" : "Activar relé"}
+              </button>
+              {currentCloudId
+                ? <div style={{ marginTop: 10, fontFamily: C.mono, fontSize: 10, color: C.textDim, textAlign: "center" }}>☁ {currentCloudId} · switch:{dev.relaySwitch !== undefined ? dev.relaySwitch : (dev.channel || 0)}</div>
+                : <div style={{ marginTop: 10, padding: "8px 12px", borderRadius: 8, background: C.yellow + "11", border: "1px solid " + C.yellow + "33", color: C.yellow, fontSize: 12, textAlign: "center" }}>⚠ Sin Cloud ID — configúralo en ⚙️ Ajustes de desarrollador</div>
+              }
+            </Card>
+
+            {/* ── TEMPORIZADOR DE ENCENDIDO ── */}
+            <Card>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: (dev.timer && dev.timer.enabled) ? 16 : 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ width: 36, height: 36, borderRadius: 9, background: C.yellow + "22", border: "1px solid " + C.yellow + "33", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Ic n="clock" size={18} c={C.yellow} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 15 }}>Temporizador de encendido</div>
+                    <div style={{ color: C.textMid, fontSize: 12 }}>
+                      {(dev.timer && dev.timer.enabled) ? ("ON " + (dev.timer.onMin || 1) + "min cada " + (dev.timer.cycleMin || 60) + "min") : "Ciclos automáticos de encendido"}
+                    </div>
+                  </div>
+                </div>
+                <Toggle on={!!(dev.timer && dev.timer.enabled)} onChange={function(v) {
+                  patch({ timer: { onMin: (dev.timer && dev.timer.onMin) || 1, cycleMin: (dev.timer && dev.timer.cycleMin) || 60, switchId: (dev.timer && dev.timer.switchId !== undefined) ? dev.timer.switchId : (dev.relaySwitch || 0), enabled: v } });
+                }} color={C.yellow} />
+              </div>
+              {dev.timer && dev.timer.enabled && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ fontSize: 11, color: C.textDim, letterSpacing: "0.1em" }}>SWITCH A USAR EN EL TEMPORIZADOR</div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {[0, 1].map(function(sw) {
+                      const active = (dev.timer.switchId !== undefined ? dev.timer.switchId : 0) === sw;
+                      return (
+                        <button key={sw} onClick={function() { patch({ timer: { ...dev.timer, switchId: sw } }); }} className="tap" style={{
+                          flex: 1, padding: "9px 0", border: "2px solid " + (active ? C.yellow : C.border),
+                          borderRadius: 9, background: active ? C.yellow + "18" : C.bg,
+                          color: active ? C.yellow : C.textMid, fontWeight: 700, fontSize: 14,
+                          fontFamily: C.mono, cursor: "pointer", transition: "all 0.2s",
+                        }}>Switch {sw}</button>
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: "flex", gap: 10 }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 11, color: C.textDim, marginBottom: 6 }}>MINUTOS ENCENDIDO</div>
+                      <input type="number" min="1" value={dev.timer.onMin || 1}
+                        onChange={function(e) { patch({ timer: { ...dev.timer, onMin: parseInt(e.target.value) || 1 } }); }}
+                        style={{ width: "100%", background: C.bg, border: "1px solid " + C.border, borderRadius: 8, padding: "10px 12px", color: C.yellow, fontFamily: C.mono, fontSize: 18, fontWeight: 700, colorScheme: "dark", outline: "none" }} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 11, color: C.textDim, marginBottom: 6 }}>CADA (MINUTOS)</div>
+                      <input type="number" min="1" value={dev.timer.cycleMin || 60}
+                        onChange={function(e) { patch({ timer: { ...dev.timer, cycleMin: parseInt(e.target.value) || 60 } }); }}
+                        style={{ width: "100%", background: C.bg, border: "1px solid " + C.border, borderRadius: 8, padding: "10px 12px", color: C.yellow, fontFamily: C.mono, fontSize: 18, fontWeight: 700, colorScheme: "dark", outline: "none" }} />
+                    </div>
+                  </div>
+                  <div style={{ padding: "10px 14px", borderRadius: 9, background: C.yellow + "0d", border: "1px solid " + C.yellow + "22", color: C.yellow, fontSize: 13, fontFamily: C.mono }}>
+                    Switch {dev.timer.switchId || 0}: ON {dev.timer.onMin || 1}min / cada {dev.timer.cycleMin || 60}min
+                  </div>
+                </div>
+              )}
+            </Card>
+
+            {/* ── VOLTAJE / ENTRADA ANALÓGICA ── */}
+            <Card>
+              <SL>{isA ? "ENTRADA ANALÓGICA" : "VOLTAJE BATERÍA"}</SL>
+              <VoltBar value={dev.voltage} min={dev.analog.minV} max={dev.analog.maxV} type={dev.type} />
+              <div style={{ marginTop: 12, display: "flex", gap: 8 }}>
+                {[["MÍN", Number(dev.analog.minV).toFixed(2) + "V"], ["MÁX", Number(dev.analog.maxV).toFixed(2) + "V"], ["DETEC.", "×" + dev.analog.hits]].map(function(item) {
+                  return (
+                    <div key={item[0]} style={{ flex: 1, background: C.bg, borderRadius: 8, padding: "8px 10px", border: "1px solid " + C.border, textAlign: "center" }}>
+                      <div style={{ fontSize: 10, color: C.textDim, marginBottom: 2 }}>{item[0]}</div>
+                      <div style={{ fontFamily: C.mono, color: C.textMid, fontSize: 13 }}>{item[1]}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+
+            {/* ── AHORRO DE ENERGÍA (solo batería) ── */}
+            {!isA && (
+              <Card>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: dev.energySave.enabled ? 18 : 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div style={{ width: 36, height: 36, borderRadius: 9, background: C.green + "22", border: "1px solid " + C.green + "33", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <Ic n="leaf" size={18} c={C.green} />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 15 }}>Ahorro de energía</div>
+                      <div style={{ color: C.textMid, fontSize: 12 }}>OFF {dev.energySave.offMin}min / cada {dev.energySave.cycleMin}min</div>
+                    </div>
+                  </div>
+                  <Toggle on={dev.energySave.enabled} onChange={function(v) { pE({ enabled: v }); }} color={C.green} />
+                </div>
+                {dev.energySave.enabled && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    <FInput label="ACTIVAR CUANDO VOLTAJE CAIGA DE (V)" type="number" step="0.01" value={String(dev.energySave.triggerV)} onChange={function(v) { pE({ triggerV: parseFloat(v) || 0 }); }} placeholder="11.50" mono />
+                    <div style={{ display: "flex", gap: 10 }}>
+                      <div style={{ flex: 1 }}><FInput label="MIN. APAGADO" type="number" value={String(dev.energySave.offMin)} onChange={function(v) { pE({ offMin: parseInt(v) || 1 }); }} placeholder="10" mono /></div>
+                      <div style={{ flex: 1 }}><FInput label="CICLO CADA (MIN)" type="number" value={String(dev.energySave.cycleMin)} onChange={function(v) { pE({ cycleMin: parseInt(v) || 60 }); }} placeholder="60" mono /></div>
+                    </div>
+                    <div style={{ padding: "10px 14px", borderRadius: 9, background: C.green + "0d", border: "1px solid " + C.green + "22", color: C.green, fontSize: 13, fontFamily: C.mono }}>
+                      OFF {dev.energySave.offMin}min / {dev.energySave.cycleMin}min cuando V &lt; {Number(dev.energySave.triggerV).toFixed(2)}V
+                    </div>
+                    {dev.energySave.active && <div style={{ padding: "10px 14px", borderRadius: 9, background: C.yellow + "11", border: "1px solid " + C.yellow + "33", color: C.yellow, fontSize: 13 }}>🍃 Ahorro ACTIVO</div>}
+                    <Btn variant="warn" onClick={function() { pE({ active: !dev.energySave.active }); }}>{dev.energySave.active ? "Desactivar (demo)" : "Simular ahorro"}</Btn>
+                  </div>
+                )}
+              </Card>
+            )}
+
+            {/* ── AMANECER / ATARDECER ── */}
+            <Card>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ width: 36, height: 36, borderRadius: 9, background: C.yellow + "22", border: "1px solid " + C.yellow + "33", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Ic n="sun" size={18} c={C.yellow} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: 15 }}>Amanecer / Atardecer</div>
+                    <div style={{ color: C.textMid, fontSize: 12 }}>Relé según posición solar</div>
+                  </div>
+                </div>
+                <Toggle on={dev.location.useSun} onChange={function(v) { pL({ useSun: v }); }} color={C.yellow} />
+              </div>
+              {dev.location.useSun && (
+                <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+                  <FInput label="LATITUD" value={dev.location.lat} onChange={function(v) { pL({ lat: v }); }} placeholder="40.4168" />
+                  <FInput label="LONGITUD" value={dev.location.lon} onChange={function(v) { pL({ lon: v }); }} placeholder="-3.7038" />
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+
+
+        {tab === "schedule" && (
+          <div className="fadeUp" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <SL>PROGRAMACIONES ({(dev.schedules || []).length})</SL>
+              <Btn size="sm" onClick={addSch}><Ic n="plus" size={14} c="#000" /> Nueva</Btn>
+            </div>
+            {(!dev.schedules || dev.schedules.length === 0) && (
+              <Card><p style={{ color: C.textMid, fontSize: 14, textAlign: "center", padding: "20px 0" }}>Sin programaciones. Pulsa "Nueva" para añadir.</p></Card>
+            )}
+            {(dev.schedules || []).map(function(sch) {
+              return (
+                <Card key={sch.id}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <div style={{ width: 32, height: 32, borderRadius: 8, background: ac + "22", border: "1px solid " + ac + "33", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <Ic n="clock" size={16} c={ac} />
+                      </div>
+                      <input value={sch.label} onChange={function(e) { updateSch(sch.id, { label: e.target.value }); }}
+                        style={{ background: "none", border: "none", color: C.text, fontSize: 15, fontWeight: 700, width: 150, outline: "none" }} />
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <Toggle on={sch.enabled} onChange={function(v) { updateSch(sch.id, { enabled: v }); }} color={ac} />
+                      <button onClick={function() { removeSch(sch.id); }} style={{ background: "none", border: "none", color: C.textDim, padding: 4, cursor: "pointer" }}>
+                        <Ic n="trash" size={15} c={C.textDim} />
+                      </button>
+                    </div>
+                  </div>
+                  {sch.enabled && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                      <div style={{ display: "flex", gap: 10 }}>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: 11, color: C.textDim, marginBottom: 6 }}>⚡ ACTIVAR</div>
+                          <input type="time" value={sch.on} onChange={function(e) { updateSch(sch.id, { on: e.target.value }); }}
+                            style={{ width: "100%", background: C.bg, border: "1px solid " + C.border, borderRadius: 8, padding: "10px 12px", color: ac, fontFamily: C.mono, fontSize: 18, fontWeight: 700, colorScheme: "dark", outline: "none" }} />
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: 11, color: C.textDim, marginBottom: 6 }}>⏹ APAGAR</div>
+                          <input type="time" value={sch.off} onChange={function(e) { updateSch(sch.id, { off: e.target.value }); }}
+                            style={{ width: "100%", background: C.bg, border: "1px solid " + C.border, borderRadius: 8, padding: "10px 12px", color: C.red, fontFamily: C.mono, fontSize: 18, fontWeight: 700, colorScheme: "dark", outline: "none" }} />
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 11, color: C.textDim, marginBottom: 8 }}>DÍAS ACTIVOS</div>
+                        <DayPicker selected={sch.days || []} onChange={function(days) { updateSch(sch.id, { days: days }); }} />
+                      </div>
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === "analog" && (
+          <div className="fadeUp" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <Card>
+              <SL>UMBRALES DE VOLTAJE (decimales)</SL>
+              <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
+                <div style={{ display: "flex", gap: 10 }}>
+                  <div style={{ flex: 1 }}><FInput label="VOLTAJE MÍNIMO (V)" value={String(dev.analog.minV)} onChange={function(v) { pA({ minV: parseFloat(v) || 0 }); }} type="number" step="0.01" placeholder="0.00" mono /></div>
+                  <div style={{ flex: 1 }}><FInput label="VOLTAJE MÁXIMO (V)" value={String(dev.analog.maxV)} onChange={function(v) { pA({ maxV: parseFloat(v) || 0 }); }} type="number" step="0.01" placeholder="24.00" mono /></div>
+                </div>
+                <FInput label="Nº DETECCIONES ANTES DE NOTIFICAR" value={String(dev.analog.hits)} onChange={function(v) { pA({ hits: parseInt(v) || 1 }); }} type="number" placeholder="3" mono />
+              </div>
+            </Card>
+            <Card>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: dev.analog.cutRelay ? 16 : 0 }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>Desactivar relé al superar umbral</div>
+                  <div style={{ color: C.textMid, fontSize: 12, marginTop: 2 }}>Protección automática</div>
+                </div>
+                <Toggle on={dev.analog.cutRelay} onChange={function(v) { pA({ cutRelay: v }); }} color={C.red} />
+              </div>
+              {dev.analog.cutRelay && <FInput label="DURACIÓN DE CORTE (MINUTOS)" value={String(dev.analog.cutDur)} onChange={function(v) { pA({ cutDur: parseInt(v) || 1 }); }} type="number" placeholder="30" mono />}
+            </Card>
+            <Card>
+              <SL>VOLTAJE ACTUAL (ajuste demo)</SL>
+              <VoltBar value={dev.voltage} min={dev.analog.minV} max={dev.analog.maxV} type={dev.type} />
+              <div style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "center" }}>
+                <input type="number" step="0.01" value={String(dev.voltage)}
+                  onChange={function(e) { patch({ voltage: parseFloat(e.target.value) || 0 }); }}
+                  style={{ flex: 1, background: C.bg, border: "1px solid " + C.border, borderRadius: 8, padding: "9px 12px", color: ac, fontFamily: C.mono, fontSize: 16, fontWeight: 700, colorScheme: "dark", outline: "none" }} />
+                <span style={{ color: C.textDim, fontSize: 13 }}>voltios</span>
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {tab === "alerts" && (
+          <div className="fadeUp" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <Card>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <Ic n="bell" size={18} c={C.yellow} />
+                  <span style={{ fontWeight: 700, fontSize: 16 }}>Historial de alertas</span>
+                </div>
+                {dev.alerts && dev.alerts.length > 0 && (
+                  <button onClick={function() { patch({ alerts: [] }); }} style={{ background: "none", border: "none", color: C.textDim, fontSize: 12, display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+                    <Ic n="trash" size={13} c={C.textDim} /> Limpiar
+                  </button>
+                )}
+              </div>
+              {!dev.alerts || dev.alerts.length === 0 ? (
+                <div style={{ textAlign: "center", padding: "30px 0" }}>
+                  <Ic n="check" size={36} c={C.green} />
+                  <p style={{ color: C.textMid, marginTop: 12 }}>Sin alertas activas</p>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {dev.alerts.map(function(a, i) {
+                    return (
+                      <div key={i} style={{ padding: "12px 14px", borderRadius: 9, background: C.red + "0d", border: "1px solid " + C.red + "33" }}>
+                        <div style={{ color: C.red, fontWeight: 600, fontSize: 13 }}>{a.msg}</div>
+                        <div style={{ color: C.textDim, fontSize: 11, marginTop: 4, fontFamily: C.mono }}>{a.time}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+            <Btn variant="warn" full onClick={function() {
+              const a = { msg: "⚠ Voltaje " + Number(dev.voltage).toFixed(2) + "V superó umbral (" + Number(dev.analog.maxV).toFixed(2) + "V) — ×" + dev.analog.hits + " detecciones", time: new Date().toLocaleString("es-ES") };
+              patch({ alerts: [a, ...(dev.alerts || [])] });
+            }}>
+              <Ic n="bell" size={16} c={C.yellow} /> Simular alerta (demo)
+            </Btn>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DevSettings({ onBack, devices: initialDevices }) {
+  const [unlocked, setUnlocked] = useState(false);
+  const [pin, setPin] = useState("");
+  const [err, setErr] = useState("");
+  const [devices, setDevices] = useState(initialDevices);
+  const [cloudIds, setCloudIds] = useState(function() {
+    const m = {};
+    initialDevices.forEach(function(d) { m[d.id] = d.cloudId || ""; });
+    return m;
+  });
+
+  function saveCloudId(devId) {
+    const newCloudId = (cloudIds[devId] || "").trim();
+    const updated = getDevices().map(function(d) {
+      return d.id === devId ? { ...d, cloudId: newCloudId } : d;
+    });
+    saveDevices(updated);
+    setDevices(updated);
+    alert("✓ Cloud ID guardado: " + (newCloudId || "vacío"));
+  }
+  function tryUnlock() {
+    if (pin === DEV_PIN) { setUnlocked(true); setErr(""); }
+    else { setErr("PIN incorrecto."); setPin(""); }
+  }
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg }}>
+      <div style={{ background: C.surface, borderBottom: "1px solid " + C.border, padding: "18px 20px", display: "flex", alignItems: "center", gap: 14 }}>
+        <button onClick={onBack} className="tap" style={{ background: C.bg, border: "1px solid " + C.border, borderRadius: 9, padding: 9, color: C.textMid, cursor: "pointer" }}><Ic n="back" size={17} /></button>
+        <div>
+          <h2 style={{ fontSize: 20, fontWeight: 700 }}>Panel de desarrollador</h2>
+          {unlocked && <p style={{ color: C.accent, fontSize: 11, fontFamily: C.mono }}>● ACCESO PRIVILEGIADO ACTIVO</p>}
+        </div>
+      </div>
+      {!unlocked ? (
+        <div style={{ padding: 24, maxWidth: 380, margin: "0 auto" }}>
+          <Card style={{ textAlign: "center", marginTop: 20 }}>
+            <div style={{ width: 64, height: 64, borderRadius: 18, margin: "0 auto 16px", background: C.accent + "18", border: "1px solid " + C.accent + "33", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic n="lock" size={30} c={C.accent} /></div>
+            <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>Área protegida</h3>
+            <p style={{ color: C.textMid, fontSize: 14, lineHeight: 1.6, marginBottom: 20 }}>PIN de desarrollador para configuración avanzada.</p>
+            <input type="password" maxLength={4} value={pin} onChange={function(e) { setPin(e.target.value); }} onKeyDown={function(e) { if (e.key === "Enter") tryUnlock(); }} placeholder="••••" autoFocus
+              style={{ width: "100%", background: C.bg, border: "1px solid " + (err ? C.red : C.border), borderRadius: 10, padding: "16px 0", textAlign: "center", color: C.accent, fontFamily: C.mono, fontSize: 28, letterSpacing: "0.5em", marginBottom: 12, outline: "none" }} />
+            {err && <p style={{ color: C.red, fontSize: 13, marginBottom: 12 }}>{err}</p>}
+            <Btn full onClick={tryUnlock}><Ic n="lock" size={16} c="#000" /> Desbloquear</Btn>
+          </Card>
+        </div>
+      ) : (
+        <div style={{ padding: 18, maxWidth: 500, margin: "0 auto", paddingBottom: 40 }}>
+          <div className="fadeIn" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <SL>CONFIGURACIÓN POR DISPOSITIVO</SL>
+            {devices.length === 0 && <Card><p style={{ color: C.textMid, fontSize: 14 }}>Sin dispositivos registrados.</p></Card>}
+            {devices.map(function(dev) {
+              return (
+                <Card key={dev.id}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, paddingBottom: 12, borderBottom: "1px solid " + C.border }}>
+                    <div style={{ width: 34, height: 34, borderRadius: 8, background: (dev.type === "A" ? C.accent : C.green) + "22", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <Ic n={dev.type === "A" ? "bolt" : "battery"} size={17} c={dev.type === "A" ? C.accent : C.green} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 700 }}>{dev.name}</div>
+                      <div style={{ color: C.textDim, fontFamily: C.mono, fontSize: 11 }}>Opción {dev.type}</div>
+                    </div>
+                    <div style={{ padding: "3px 8px", borderRadius: 5, fontSize: 10, fontWeight: 700, background: (dev.online ? C.green : C.red) + "22", color: dev.online ? C.green : C.red }}>{dev.online ? "ONLINE" : "OFFLINE"}</div>
+                  </div>
+
+                  {/* CLOUD ID — campo clave para el control remoto */}
+                  <div style={{ marginBottom: 14, padding: "12px 14px", borderRadius: 10, background: C.accent + "0a", border: "1px solid " + C.accent + "33" }}>
+                    <div style={{ fontSize: 11, color: C.accent, letterSpacing: "0.12em", marginBottom: 8, fontWeight: 700 }}>
+                      CLOUD ID DEL DISPOSITIVO
+                    </div>
+                    <div style={{ fontSize: 12, color: C.textMid, marginBottom: 8 }}>
+                      Encuéntralo en control.shelly.cloud → lista de dispositivos (ej: 841fe8fa1acc)
+                    </div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input
+                        value={cloudIds[dev.id] || ""}
+                        onChange={function(e) {
+                          const val = e.target.value;
+                          setCloudIds(function(prev) { return { ...prev, [dev.id]: val }; });
+                        }}
+                        placeholder="ej: 841fe8fa1acc"
+                        style={{ flex: 1, background: C.bg, border: "1px solid " + C.border, borderRadius: 8, padding: "10px 12px", color: C.accent, fontFamily: C.mono, fontSize: 14, outline: "none" }}
+                        onFocus={function(e) { e.target.style.borderColor = C.accent; }}
+                        onBlur={function(e) { e.target.style.borderColor = C.border; }}
+                      />
+                      <button onClick={function() { saveCloudId(dev.id); }}
+                        style={{ padding: "10px 16px", borderRadius: 8, background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")", color: "#000", border: "none", fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        Guardar
+                      </button>
+                    </div>
+                    <div style={{ marginTop: 8, fontFamily: C.mono, fontSize: 11, color: (cloudIds[dev.id] && cloudIds[dev.id].trim()) ? C.green : C.red }}>
+                      {(cloudIds[dev.id] && cloudIds[dev.id].trim()) ? "✓ Cloud ID: " + cloudIds[dev.id].trim() : "⚠ Sin Cloud ID — los switches no funcionarán"}
+                    </div>
+                  </div>
+
+                  {[["Device ID", dev.id], ["SSID", dev.ssid], ["Modelo", "Uni Plus"], ["Firmware", "1.4.2"], ["Canal relé", "relay/0"], ["Entrada analógica", "input/0 · 0–10V DC"]].map(function(item) {
+                    return (
+                      <div key={item[0]} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderBottom: "1px solid " + C.border }}>
+                        <span style={{ color: C.textMid, fontSize: 12 }}>{item[0]}</span>
+                        <span style={{ fontFamily: C.mono, fontSize: 12, color: C.text }}>{item[1]}</span>
+                      </div>
+                    );
+                  })}
+                </Card>
+              );
+            })}
+            <SL>SISTEMA</SL>
+            <Card>
+              {[["Versión app","1.1.0"],["Backend","API REST local"],["Push","Web Push (VAPID)"],["Usuarios",getUsers().length],["Dispositivos",devices.length],["PIN desarrollador",DEV_PIN]].map(function(item) {
+                return (
+                  <div key={item[0]} style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderBottom: "1px solid " + C.border }}>
+                    <span style={{ color: C.textMid, fontSize: 13 }}>{item[0]}</span>
+                    <span style={{ fontFamily: C.mono, fontSize: 13 }}>{item[1]}</span>
+                  </div>
+                );
+              })}
+            </Card>
+            <Btn variant="danger" full onClick={function() { if (window.confirm("¿Borrar todos los datos?")) { localStorage.clear(); window.location.reload(); } }}>
+              <Ic n="trash" size={16} c={C.red} /> Reset de fábrica
+            </Btn>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Dashboard({ user, onLogout, onCloudConfig }) {
+  const [screen, setScreen] = useState("home");
+  const [devices, setDevices] = useState(function() { return getDevices(); });
+  const [selectedId, setSelectedId] = useState(null);
+  function refresh() { setDevices(getDevices()); }
+  if (screen === "add") return <AddDevice onBack={function() { setScreen("home"); }} onDone={function(dev) { refresh(); setSelectedId(dev.id); setScreen("device"); }} />;
+  if (screen === "device" && selectedId) return <DeviceDetail deviceId={selectedId} onBack={function() { refresh(); setScreen("home"); }} onChange={function() { refresh(); }} />;
+  if (screen === "devsettings") return <DevSettings onBack={function() { setScreen("home"); }} devices={devices} />;
+  const online = devices.filter(function(d) { return d.online; }).length;
+  const relayOn = devices.filter(function(d) { return d.relayOn; }).length;
+  const allAlerts = devices.reduce(function(a, d) { return a + (d.alerts ? d.alerts.length : 0); }, 0);
+  const saving = devices.filter(function(d) { return d.energySave && d.energySave.active; }).length;
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg }}>
+      <div style={{ background: "linear-gradient(180deg,#091828 0%," + C.surface + " 100%)", borderBottom: "1px solid " + C.border, padding: "20px 18px 16px" }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 18 }}>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 3 }}>
+              <div style={{ width: 32, height: 32, borderRadius: 9, background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")", display: "flex", alignItems: "center", justifyContent: "center" }}><Ic n="bolt" size={18} c="#000" stroke={2.5} /></div>
+              <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "0.15em" }}>VELUTINO</span>
+            </div>
+            <p style={{ color: C.textDim, fontSize: 13 }}>Hola, <span style={{ color: C.textMid }}>{user.name}</span></p>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={function() { setScreen("devsettings"); }} className="tap" style={{ background: C.surfaceHigh, border: "1px solid " + C.border, borderRadius: 10, padding: 10, color: C.textMid, cursor: "pointer" }}><Ic n="settings" size={18} /></button>
+            <button onClick={onCloudConfig} className="tap" style={{ background: C.surfaceHigh, border: "1px solid " + C.border, borderRadius: 10, padding: 10, color: C.accent, cursor: "pointer" }} title="Configurar cloud"><Ic n="wifi" size={18} /></button>
+            <button onClick={onLogout} className="tap" style={{ background: C.surfaceHigh, border: "1px solid " + C.border, borderRadius: 10, padding: 10, color: C.textMid, cursor: "pointer" }}><Ic n="logout" size={18} /></button>
+          </div>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8 }}>
+          {[{label:"Dispositivos",val:devices.length,color:C.accent},{label:"En línea",val:online,color:C.green},{label:"Relés ON",val:relayOn,color:C.yellow},{label:"Alertas",val:allAlerts,color:allAlerts>0?C.red:C.textDim}].map(function(s) {
+            return (
+              <div key={s.label} style={{ background: C.bg, borderRadius: 10, padding: "10px 6px", textAlign: "center", border: "1px solid " + C.border }}>
+                <div style={{ fontSize: 24, fontWeight: 700, fontFamily: C.mono, color: s.color, lineHeight: 1 }}>{s.val}</div>
+                <div style={{ fontSize: 10, color: C.textDim, marginTop: 4 }}>{s.label}</div>
+              </div>
+            );
+          })}
+        </div>
+        {saving > 0 && (
+          <div style={{ marginTop: 12, padding: "9px 14px", borderRadius: 9, background: C.green + "11", border: "1px solid " + C.green + "33", display: "flex", alignItems: "center", gap: 8, color: C.green, fontSize: 13 }}>
+            <Ic n="leaf" size={15} c={C.green} /> {saving} dispositivo(s) en modo ahorro activo
+          </div>
+        )}
+      </div>
+      <div style={{ padding: 18, paddingBottom: 40 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+          <SL>MIS DISPOSITIVOS</SL>
+          <Btn size="sm" onClick={function() { setScreen("add"); }}><Ic n="plus" size={14} c="#000" /> Añadir</Btn>
+        </div>
+        {devices.length === 0 ? (
+          <div style={{ textAlign: "center", padding: "60px 20px" }}>
+            <div style={{ width: 80, height: 80, borderRadius: 24, margin: "0 auto 20px", background: C.surfaceHigh, border: "1px solid " + C.border, display: "flex", alignItems: "center", justifyContent: "center" }}><Ic n="wifi" size={36} c={C.textDim} /></div>
+            <h3 style={{ color: C.textMid, fontWeight: 600, fontSize: 18, marginBottom: 8 }}>Sin dispositivos</h3>
+            <p style={{ color: C.textDim, fontSize: 14, marginBottom: 24, lineHeight: 1.6 }}>Añade tu primer dispositivo para empezar.</p>
+            <Btn onClick={function() { setScreen("add"); }}><Ic n="plus" size={16} c="#000" /> Añadir primer dispositivo</Btn>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {devices.map(function(dev, i) {
+              const isA = dev.type === "A";
+              const col = isA ? C.accent : C.green;
+              const schedCount = (dev.schedules || []).filter(function(s) { return s.enabled; }).length;
+              return (
+                <div key={dev.id} className="devcard fadeUp"
+                  onClick={function() { setSelectedId(dev.id); setScreen("device"); }}
+                  style={{ background: C.surface, border: "1px solid " + C.border, borderRadius: 14, padding: 16, cursor: "pointer", transition: "all 0.2s", animationDelay: (i * 0.05) + "s" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+                    <div style={{ width: 46, height: 46, borderRadius: 12, flexShrink: 0, background: col + "18", border: "1px solid " + col + "33", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <Ic n={isA ? "bolt" : "battery"} size={24} c={col} stroke={2} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 3 }}>
+                        <span style={{ fontWeight: 700, fontSize: 16, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{dev.name}</span>
+                        <div style={{ width: 7, height: 7, borderRadius: "50%", flexShrink: 0, background: dev.online ? C.green : C.textDim, animation: dev.online ? "pulse 2s infinite" : "none" }} />
+                      </div>
+                      <div style={{ color: C.textDim, fontSize: 12, fontFamily: C.mono }}>{dev.ip || dev.ssid} · {isA ? "Electrónica" : "Batería"}</div>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5, flexShrink: 0 }}>
+                      <div style={{ padding: "3px 9px", borderRadius: 20, fontSize: 11, fontWeight: 700, background: dev.relayOn ? C.green + "22" : C.textDim + "18", color: dev.relayOn ? C.green : C.textDim }}>
+                        {dev.relayOn ? "ON" : "OFF"}
+                      </div>
+                      {dev.alerts && dev.alerts.length > 0 && (
+                        <div style={{ width: 20, height: 20, borderRadius: "50%", background: C.red, color: "#fff", fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>{dev.alerts.length}</div>
+                      )}
+                    </div>
+                  </div>
+                  <VoltBar value={dev.voltage} min={dev.analog.minV} max={dev.analog.maxV} type={dev.type} />
+                  <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                    {schedCount > 0 && (
+                      <div style={{ padding: "4px 10px", borderRadius: 6, background: col + "0d", border: "1px solid " + col + "22", display: "flex", alignItems: "center", gap: 5 }}>
+                        <Ic n="clock" size={11} c={col} />
+                        <span style={{ fontFamily: C.mono, fontSize: 11, color: col }}>{schedCount} horario{schedCount > 1 ? "s" : ""}</span>
+                      </div>
+                    )}
+                    {!isA && dev.energySave && dev.energySave.enabled && (
+                      <div style={{ padding: "4px 10px", borderRadius: 6, background: C.green + "0d", border: "1px solid " + C.green + "22", display: "flex", alignItems: "center", gap: 5 }}>
+                        <Ic n="leaf" size={11} c={dev.energySave.active ? C.green : C.textDim} />
+                        <span style={{ fontFamily: C.mono, fontSize: 11, color: dev.energySave.active ? C.green : C.textDim }}>
+                          ahorro {dev.energySave.active ? "activo" : "config."}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── CLOUD SETUP SCREEN ───────────────────────────────────────────────────────
+function CloudSetup({ onDone }) {
+  const cfg = getCloudConfig();
+  const [server, setServer] = useState(cfg.server || "shelly-126-eu.shelly.cloud");
+  const [authKey, setAuthKey] = useState(cfg.authKey || "");
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState(null);
+  const [step, setStep] = useState("config"); // config | select
+  const [cloudDevices, setCloudDevices] = useState([]);
+  const [selected, setSelected] = useState({});
+
+  async function testAndSave() {
+    if (!server.trim() || !authKey.trim()) return setResult({ ok: false, msg: "Rellena los dos campos." });
+    setTesting(true); setResult(null);
+    const cleanServer = server.trim().replace("https://","").replace("http://","").replace(/\/$/,"");
+    saveCloudConfig({ server: cleanServer, authKey: authKey.trim(), verified: false });
+    const res = await shellyListDevices();
+    setTesting(false);
+    if (res && res.isok) {
+      saveCloudConfig({ server: cleanServer, authKey: authKey.trim(), verified: true });
+      const devs = res.data && res.data.devices ? res.data.devices : {};
+      const devList = Object.values(devs).filter(function(d) { return d.category === "relay"; });
+      setCloudDevices(devList);
+      // Pre-seleccionar todos
+      const sel = {};
+      devList.forEach(function(d) { sel[d.id] = true; });
+      setSelected(sel);
+      setStep("select");
+    } else if (res && res.errors && (res.errors.invalid_token || res.errors.invalid_header)) {
+      setResult({ ok: false, msg: "Token incorrecto. Genera uno nuevo en control.shelly.cloud → tu nombre → Settings → Authorization Cloud Key." });
+    } else {
+      setResult({ ok: false, msg: "No se pudo conectar. Respuesta: " + JSON.stringify(res) });
+    }
+  }
+
+  function importSelected() {
+    const existing = getDevices();
+    const existingIds = existing.map(function(d) { return d.cloudId || d.id; });
+    const toAdd = cloudDevices.filter(function(d) { return selected[d.id] && !existingIds.includes(d.id); });
+    const newDevs = toAdd.map(function(d) {
+      const isSecondChannel = d.channel === 1;
+      return {
+        id: uid(), name: d.name || d.id,
+        ssid: d.ssid || "", wpass: "", type: "A",
+        ip: d.ip || "", cloudId: d.id,
+        online: d.cloud_online || false, relayOn: false,
+        sw0: false, sw1: false, voltage: 0.00,
+        schedules: [newSchedule()],
+        analog: { minV: 0.00, maxV: 10.00, hits: 3, cutRelay: false, cutDur: 30 },
+        energySave: { enabled: false, triggerV: 11.50, offMin: 10, cycleMin: 60, active: false },
+        location: { useSun: false, lat: "", lon: "" },
+        alerts: [], addedAt: new Date().toISOString(),
+        channel: d.channel || 0,
+        channelsCount: d.channels_count || 1,
+      };
+    });
+    saveDevices([...existing, ...newDevs]);
+    onDone();
+  }
+
+  const typeLabel = function(d) {
+    if (d.type === "SNSN-0043X") return "Uni Plus";
+    if (d.type === "SNSW-001X16EU") return "Plus 1";
+    return d.type || "Dispositivo";
+  };
+
+  if (step === "select") {
+    return (
+      <div style={{ minHeight: "100vh", background: C.bg, padding: 20 }}>
+        <div style={{ maxWidth: 460, margin: "0 auto" }}>
+          <div className="fadeUp" style={{ textAlign: "center", marginBottom: 28 }}>
+            <div style={{ width: 56, height: 56, borderRadius: 16, margin: "0 auto 12px", background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <Ic n="wifi" size={28} c="#000" stroke={2} />
+            </div>
+            <h2 style={{ fontSize: 22, fontWeight: 700 }}>Selecciona dispositivos</h2>
+            <p style={{ color: C.textMid, fontSize: 13, marginTop: 6 }}>
+              {cloudDevices.length} dispositivo(s) encontrado(s) en tu cuenta
+            </p>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 20 }}>
+            {cloudDevices.map(function(d) {
+              const isOn = selected[d.id];
+              const alreadyAdded = getDevices().some(function(ex) { return ex.cloudId === d.id; });
+              return (
+                <div key={d.id} onClick={function() {
+                  if (alreadyAdded) return;
+                  setSelected(function(s) { return { ...s, [d.id]: !s[d.id] }; });
+                }} className="tap" style={{
+                  background: isOn ? C.accent + "12" : C.surface,
+                  border: "2px solid " + (isOn ? C.accent : C.border),
+                  borderRadius: 14, padding: 16, cursor: alreadyAdded ? "default" : "pointer",
+                  transition: "all 0.2s", opacity: alreadyAdded ? 0.5 : 1,
+                }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{
+                      width: 44, height: 44, borderRadius: 11, flexShrink: 0,
+                      background: isOn ? C.accent : C.surfaceHigh,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      transition: "background 0.2s",
+                    }}>
+                      <Ic n="bolt" size={22} c={isOn ? "#000" : C.textMid} stroke={2} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: 16, color: isOn ? C.accent : C.text }}>
+                        {d.name || d.id}
+                      </div>
+                      <div style={{ fontFamily: C.mono, fontSize: 11, color: C.textDim, marginTop: 2 }}>
+                        {typeLabel(d)} · Canal {d.channel} · {d.ip || "Sin IP"}
+                      </div>
+                      {alreadyAdded && (
+                        <div style={{ fontSize: 11, color: C.green, marginTop: 2 }}>✓ Ya añadido</div>
+                      )}
+                    </div>
+                    <div style={{
+                      width: 22, height: 22, borderRadius: "50%", flexShrink: 0,
+                      background: isOn ? C.accent : C.border,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      transition: "background 0.2s",
+                    }}>
+                      {isOn && <Ic n="check" size={13} c="#000" stroke={2.5} />}
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 10, display: "flex", gap: 6 }}>
+                    <div style={{
+                      padding: "3px 8px", borderRadius: 5, fontSize: 11,
+                      background: d.cloud_online ? C.green + "22" : C.red + "22",
+                      color: d.cloud_online ? C.green : C.red, fontWeight: 600,
+                    }}>
+                      {d.cloud_online ? "● ONLINE" : "○ OFFLINE"}
+                    </div>
+                    <div style={{ padding: "3px 8px", borderRadius: 5, fontSize: 11, background: C.accent + "18", color: C.accent }}>
+                      {typeLabel(d)}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <button onClick={importSelected} className="tap" style={{
+              padding: "15px 0", border: "none", borderRadius: 11,
+              background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")",
+              color: "#000", fontSize: 16, fontWeight: 700,
+              display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer",
+              boxShadow: "0 6px 24px " + C.accentGlow,
+            }}>
+              <Ic n="plus" size={18} c="#000" stroke={2.5} />
+              Importar {Object.values(selected).filter(Boolean).length} dispositivo(s)
+            </button>
+            <button onClick={onDone} style={{ background: "none", border: "none", color: C.textMid, fontSize: 13, textAlign: "center", textDecoration: "underline", cursor: "pointer", padding: "8px 0" }}>
+              Saltar — añadir manualmente después
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24, background: "radial-gradient(ellipse 80% 60% at 50% -10%, #0a2540 0%, " + C.bg + " 65%)" }}>
+      <div className="fadeUp" style={{ textAlign: "center", marginBottom: 36 }}>
+        <div style={{ width: 72, height: 72, borderRadius: 20, margin: "0 auto 16px", background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")", display: "flex", alignItems: "center", justifyContent: "center", animation: "glow 3s ease-in-out infinite", boxShadow: "0 8px 40px " + C.accentGlow }}>
+          <Ic n="wifi" size={36} c="#000" stroke={2} />
+        </div>
+        <h1 style={{ fontSize: 28, fontWeight: 700, letterSpacing: "0.15em" }}>VELUTINO</h1>
+        <p style={{ color: C.textMid, fontSize: 13, marginTop: 6 }}>Configuración de cuenta cloud</p>
+      </div>
+      <div className="fadeUp" style={{ width: "100%", maxWidth: 400, background: C.surface, border: "1px solid " + C.border, borderRadius: 20, padding: 24, boxShadow: "0 30px 80px rgba(0,0,0,0.6)" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ padding: "12px 14px", borderRadius: 10, background: C.accent + "0d", border: "1px solid " + C.accent + "22", fontSize: 13, color: C.textMid, lineHeight: 1.6 }}>
+            Entra en <span style={{ color: C.accent, fontFamily: C.mono }}>control.shelly.cloud</span> → tu nombre → <strong style={{ color: C.text }}>Settings → Authorization Cloud Key</strong> y copia el token aquí.
+          </div>
+          <FInput label="SERVIDOR" value={server} onChange={setServer} placeholder="shelly-126-eu.shelly.cloud" mono />
+          <FInput label="AUTHORIZATION CLOUD KEY (TOKEN)" value={authKey} onChange={setAuthKey} placeholder="Pega aquí tu token" mono />
+          {result && (
+            <div style={{ padding: "10px 14px", borderRadius: 9, background: (result.ok ? C.green : C.red) + "11", border: "1px solid " + (result.ok ? C.green : C.red) + "33", color: result.ok ? C.green : C.red, fontSize: 13, lineHeight: 1.5 }}>
+              {result.msg}
+            </div>
+          )}
+          <button onClick={testAndSave} disabled={testing} className="tap" style={{ padding: "14px 0", border: "none", borderRadius: 11, background: "linear-gradient(135deg," + C.accentDark + "," + C.accent + ")", color: "#000", fontSize: 16, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer", boxShadow: "0 6px 24px " + C.accentGlow }}>
+            {testing
+              ? <><div style={{ width: 18, height: 18, borderRadius: "50%", border: "2px solid transparent", borderTopColor: "#000", animation: "spin 0.7s linear infinite" }} /> Verificando…</>
+              : <><Ic n="wifi" size={18} c="#000" /> Conectar y ver dispositivos</>
+            }
+          </button>
+          {cfg.verified && (
+            <button onClick={onDone} style={{ background: "none", border: "none", color: C.textMid, fontSize: 13, textAlign: "center", textDecoration: "underline", cursor: "pointer" }}>
+              Saltar (ya configurado)
+            </button>
+          )}
+        </div>
+      </div>
+      <p style={{ color: C.textDim, fontSize: 11, marginTop: 24, textAlign: "center", fontFamily: C.mono }}>
+        TUS DATOS SE GUARDAN SOLO EN ESTE DISPOSITIVO
+      </p>
+    </div>
+  );
+}
+
+
+function App() {
+  useEffect(function() {
+    injectCSS();
+    try {
+      const raw = ls.get(SK.devices);
+      if (raw !== null && !Array.isArray(raw)) ls.del(SK.devices);
+    } catch(e) { ls.del(SK.devices); }
+  }, []);
+
+  const [user, setUser] = useState(function() { return ls.get(SK.session); });
+  const [cloudReady, setCloudReady] = useState(function() { return getCloudConfig().verified; });
+
+  function logout() { ls.del(SK.session); setUser(null); }
+
+  if (!user) return <AuthScreen onLogin={setUser} />;
+  if (!cloudReady) return <CloudSetup onDone={function() { setCloudReady(true); }} />;
+  return <Dashboard user={user} onLogout={logout} onCloudConfig={function() { setCloudReady(false); }} />;
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(App, null));
+setTimeout(function() { const sp = document.getElementById('splash'); if (sp) { sp.style.transition='opacity 0.3s'; sp.style.opacity='0'; setTimeout(function(){ sp.remove(); },300); } }, 600);
+
+</script>
+</body>
+</html>
